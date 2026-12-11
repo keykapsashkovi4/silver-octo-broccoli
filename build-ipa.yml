@@ -1,0 +1,40 @@
+# ВАЖНО: GitHub читает workflow только из .github/workflows/build-ipa.yml.
+# Это единственный файл, который придётся положить в такую папку
+# (в веб-интерфейсе GitHub: Add file → Create new file → имя ".github/workflows/build-ipa.yml").
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make icon asset catalog from icon.png
+        run: |
+          mkdir -p Assets.xcassets/AppIcon.appiconset
+          cp icon.png Assets.xcassets/AppIcon.appiconset/icon.png
+          echo '{"info":{"version":1,"author":"xcode"}}' > Assets.xcassets/Contents.json
+          cat > Assets.xcassets/AppIcon.appiconset/Contents.json <<'JSON'
+          {"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"version":1,"author":"xcode"}}
+          JSON
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project Wallet.xcodeproj -scheme Wallet -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/Wallet.app out/Payload/
+          cd out && zip -qr ../Wallet-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wallet-unsigned-ipa
+          path: Wallet-unsigned.ipa
